@@ -1,0 +1,11 @@
+[package]
+name = "fleet-topology"
+version = "0.1.0"
+edition = "2021"
+description = "Fleet network topology with constraint-aware routing and holonomy verification"
+license = "Apache-2.0"
+repository = "https://github.com/SuperInstance/fleet-topology-rs"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
