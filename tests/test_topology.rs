@@ -23,7 +23,12 @@ fn make_edge(from: &str, to: &str, latency: u64, bw: u64, cf: bool) -> Edge {
 fn test_graph_creation() {
     let mut g = FleetGraph::new();
     g.add_node(make_node("a", DeviceType::Esp32, Capability::Raw, vec![]));
-    g.add_node(make_node("b", DeviceType::Jetson, Capability::Aware, vec![]));
+    g.add_node(make_node(
+        "b",
+        DeviceType::Jetson,
+        Capability::Aware,
+        vec![],
+    ));
     g.add_edge(make_edge("a", "b", 100, 1_000_000, true));
     assert_eq!(g.nodes().len(), 2);
     assert_eq!(g.edges().len(), 1);
@@ -33,15 +38,35 @@ fn test_graph_creation() {
 fn test_betti_tree_is_zero() {
     // Tree: 4 nodes, 3 edges, 1 component => β₁ = 3 - 4 + 1 = 0
     let mut g = FleetGraph::new();
-    g.add_node(make_node("a", DeviceType::Gateway, Capability::Commander, vec![]));
+    g.add_node(make_node(
+        "a",
+        DeviceType::Gateway,
+        Capability::Commander,
+        vec![],
+    ));
     g.add_node(make_node("b", DeviceType::Esp32, Capability::Raw, vec![]));
     g.add_node(make_node("c", DeviceType::Esp32, Capability::Raw, vec![]));
-    g.add_node(make_node("d", DeviceType::SensorArray, Capability::Aware, vec![]));
+    g.add_node(make_node(
+        "d",
+        DeviceType::SensorArray,
+        Capability::Aware,
+        vec![],
+    ));
     g.add_edge(make_edge("a", "b", 50, 1_000_000, true));
-    g.add_node(make_node("a", DeviceType::Gateway, Capability::Commander, vec![]));
+    g.add_node(make_node(
+        "a",
+        DeviceType::Gateway,
+        Capability::Commander,
+        vec![],
+    ));
     g.add_node(make_node("b", DeviceType::Esp32, Capability::Raw, vec![]));
     g.add_node(make_node("c", DeviceType::Esp32, Capability::Raw, vec![]));
-    g.add_node(make_node("d", DeviceType::SensorArray, Capability::Aware, vec![]));
+    g.add_node(make_node(
+        "d",
+        DeviceType::SensorArray,
+        Capability::Aware,
+        vec![],
+    ));
     g.add_edge(make_edge("a", "b", 50, 1_000_000, true));
     g.add_edge(make_edge("a", "c", 50, 1_000_000, true));
     g.add_edge(make_edge("a", "d", 50, 1_000_000, true));
@@ -73,15 +98,25 @@ fn test_cycle_detection_ring() {
     g.add_edge(make_edge("c", "d", 10, 1_000_000, true));
     g.add_edge(make_edge("d", "a", 10, 1_000_000, true));
     let cycles = g.find_cycles();
-    assert!(cycles.len() >= 1, "ring should have at least 1 cycle");
+    assert!(!cycles.is_empty(), "ring should have at least 1 cycle");
 }
 
 #[test]
 fn test_path_finding() {
     let mut g = FleetGraph::new();
     g.add_node(make_node("a", DeviceType::Esp32, Capability::Raw, vec![]));
-    g.add_node(make_node("b", DeviceType::Jetson, Capability::Aware, vec![]));
-    g.add_node(make_node("c", DeviceType::Fpga, Capability::Enforcing, vec![]));
+    g.add_node(make_node(
+        "b",
+        DeviceType::Jetson,
+        Capability::Aware,
+        vec![],
+    ));
+    g.add_node(make_node(
+        "c",
+        DeviceType::Fpga,
+        Capability::Enforcing,
+        vec![],
+    ));
     g.add_edge(make_edge("a", "b", 10, 1_000_000, true));
     g.add_edge(make_edge("b", "c", 10, 1_000_000, true));
 
@@ -119,8 +154,18 @@ fn test_holonomy_verification() {
 #[test]
 fn test_constraint_routing() {
     let mut g = FleetGraph::new();
-    g.add_node(make_node("a", DeviceType::Gateway, Capability::Commander, vec![]));
-    g.add_node(make_node("b", DeviceType::Jetson, Capability::Aware, vec![]));
+    g.add_node(make_node(
+        "a",
+        DeviceType::Gateway,
+        Capability::Commander,
+        vec![],
+    ));
+    g.add_node(make_node(
+        "b",
+        DeviceType::Jetson,
+        Capability::Aware,
+        vec![],
+    ));
     g.add_node(make_node("c", DeviceType::Esp32, Capability::Raw, vec![]));
     // a->b has constraint_flow, b->c does not
     g.add_edge(make_edge("a", "b", 10, 1_000_000, true));
@@ -136,8 +181,18 @@ fn test_constraint_routing() {
 #[test]
 fn test_constraint_neighborhood() {
     let mut g = FleetGraph::new();
-    g.add_node(make_node("a", DeviceType::Gateway, Capability::Commander, vec![]));
-    g.add_node(make_node("b", DeviceType::Jetson, Capability::Aware, vec![]));
+    g.add_node(make_node(
+        "a",
+        DeviceType::Gateway,
+        Capability::Commander,
+        vec![],
+    ));
+    g.add_node(make_node(
+        "b",
+        DeviceType::Jetson,
+        Capability::Aware,
+        vec![],
+    ));
     g.add_node(make_node("c", DeviceType::Esp32, Capability::Raw, vec![]));
     g.add_edge(make_edge("a", "b", 10, 1_000_000, true));
     g.add_edge(make_edge("b", "c", 10, 1_000_000, false));
@@ -173,8 +228,18 @@ fn test_connected_graph() {
 fn test_neighbors() {
     let mut g = FleetGraph::new();
     g.add_node(make_node("a", DeviceType::Esp32, Capability::Raw, vec![]));
-    g.add_node(make_node("b", DeviceType::Jetson, Capability::Aware, vec![]));
-    g.add_node(make_node("c", DeviceType::Fpga, Capability::Enforcing, vec![]));
+    g.add_node(make_node(
+        "b",
+        DeviceType::Jetson,
+        Capability::Aware,
+        vec![],
+    ));
+    g.add_node(make_node(
+        "c",
+        DeviceType::Fpga,
+        Capability::Enforcing,
+        vec![],
+    ));
     g.add_edge(make_edge("a", "b", 10, 1_000_000, true));
     g.add_edge(make_edge("a", "c", 10, 1_000_000, true));
 
@@ -185,8 +250,18 @@ fn test_neighbors() {
 #[test]
 fn test_constraint_reach() {
     let mut g = FleetGraph::new();
-    g.add_node(make_node("a", DeviceType::Gateway, Capability::Commander, vec!["c1"]));
-    g.add_node(make_node("b", DeviceType::Jetson, Capability::Aware, vec![]));
+    g.add_node(make_node(
+        "a",
+        DeviceType::Gateway,
+        Capability::Commander,
+        vec!["c1"],
+    ));
+    g.add_node(make_node(
+        "b",
+        DeviceType::Jetson,
+        Capability::Aware,
+        vec![],
+    ));
     g.add_node(make_node("c", DeviceType::Esp32, Capability::Raw, vec![]));
     g.add_edge(make_edge("a", "b", 10, 1_000_000, true));
     g.add_edge(make_edge("b", "c", 10, 1_000_000, true));
@@ -198,8 +273,18 @@ fn test_constraint_reach() {
 #[test]
 fn test_serialization_roundtrip() {
     let mut g = FleetGraph::new();
-    g.add_node(make_node("a", DeviceType::Esp32, Capability::Raw, vec!["c1"]));
-    g.add_node(make_node("b", DeviceType::Jetson, Capability::Aware, vec![]));
+    g.add_node(make_node(
+        "a",
+        DeviceType::Esp32,
+        Capability::Raw,
+        vec!["c1"],
+    ));
+    g.add_node(make_node(
+        "b",
+        DeviceType::Jetson,
+        Capability::Aware,
+        vec![],
+    ));
     g.add_edge(make_edge("a", "b", 100, 1_000_000, true));
 
     let json = serde_json::to_string(&g).unwrap();

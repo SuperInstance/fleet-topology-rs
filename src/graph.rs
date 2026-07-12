@@ -95,7 +95,11 @@ impl FleetGraph {
                 continue;
             }
             let mut normalized = cycle.clone();
-            let min_pos = normalized.iter().enumerate().min_by_key(|(_, v)| *v).map(|(i, _)| i);
+            let min_pos = normalized
+                .iter()
+                .enumerate()
+                .min_by_key(|(_, v)| *v)
+                .map(|(i, _)| i);
             if let Some(pos) = min_pos {
                 normalized.rotate_left(pos);
             }
@@ -108,6 +112,9 @@ impl FleetGraph {
         unique
     }
 
+    // NOTE: 8 params; `find_cycles` is rewritten in a follow-up commit so this
+    // helper takes a single DFS-state struct, removing the need for this allow.
+    #[allow(clippy::too_many_arguments)]
     fn dfs_cycles(
         &self,
         current: &str,

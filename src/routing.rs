@@ -20,12 +20,8 @@ impl<'a> ConstraintRouter<'a> {
             .iter()
             .filter(|e| e.constraint_flow)
             .fold(HashMap::new(), |mut acc, e| {
-                acc.entry(&e.from)
-                    .or_default()
-                    .push((&e.to, e.latency_us));
-                acc.entry(&e.to)
-                    .or_default()
-                    .push((&e.from, e.latency_us));
+                acc.entry(&e.from).or_default().push((&e.to, e.latency_us));
+                acc.entry(&e.to).or_default().push((&e.from, e.latency_us));
                 acc
             });
 
@@ -47,7 +43,9 @@ impl<'a> ConstraintRouter<'a> {
                         .unwrap_or(0);
                     total_latency += latency;
                     path.push(n.clone());
-                    node = parent.get(&n).and_then(|p| p.as_ref().map(|(p, _)| p.clone()));
+                    node = parent
+                        .get(&n)
+                        .and_then(|p| p.as_ref().map(|(p, _)| p.clone()));
                 }
                 path.reverse();
                 return Some(Route {
@@ -61,10 +59,7 @@ impl<'a> ConstraintRouter<'a> {
                 for &(neighbor, latency) in neighbors {
                     let n = neighbor.to_string();
                     if !parent.contains_key(&n) {
-                        parent.insert(
-                            n.clone(),
-                            Some((current.clone(), latency)),
-                        );
+                        parent.insert(n.clone(), Some((current.clone(), latency)));
                         queue.push_back(n);
                     }
                 }
