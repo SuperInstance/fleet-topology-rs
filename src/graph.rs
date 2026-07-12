@@ -232,7 +232,6 @@ impl FleetGraph {
         while let Some(current) = queue.pop_front() {
             if let Some(neighbors) = constraint_adj.get(current) {
                 for &next in neighbors {
-                    let _next_s = next.to_string();
                     if !reachable.contains(next) {
                         reachable.insert(next);
                         queue.push_back(next);
