@@ -36,23 +36,12 @@ fn test_graph_creation() {
 
 #[test]
 fn test_betti_tree_is_zero() {
-    // Tree: 4 nodes, 3 edges, 1 component => β₁ = 3 - 4 + 1 = 0
+    // Star tree: 4 nodes, 3 edges, 1 component => β₁ = 3 - 4 + 1 = 0.
+    // (Previously this test accidentally added every node and the a-b edge
+    // twice, producing 8 nodes and 4 edges; it only passed because the old
+    // `edges.len() >= nodes.len()` guard returned 0 for |E| < |V|, masking both
+    // the malformed fixture and the betti1 bug.)
     let mut g = FleetGraph::new();
-    g.add_node(make_node(
-        "a",
-        DeviceType::Gateway,
-        Capability::Commander,
-        vec![],
-    ));
-    g.add_node(make_node("b", DeviceType::Esp32, Capability::Raw, vec![]));
-    g.add_node(make_node("c", DeviceType::Esp32, Capability::Raw, vec![]));
-    g.add_node(make_node(
-        "d",
-        DeviceType::SensorArray,
-        Capability::Aware,
-        vec![],
-    ));
-    g.add_edge(make_edge("a", "b", 50, 1_000_000, true));
     g.add_node(make_node(
         "a",
         DeviceType::Gateway,
@@ -70,7 +59,10 @@ fn test_betti_tree_is_zero() {
     g.add_edge(make_edge("a", "b", 50, 1_000_000, true));
     g.add_edge(make_edge("a", "c", 50, 1_000_000, true));
     g.add_edge(make_edge("a", "d", 50, 1_000_000, true));
+    assert_eq!(g.nodes().len(), 4);
+    assert_eq!(g.edges().len(), 3);
     assert_eq!(g.betti1(), 0);
+    assert!(g.find_cycles().is_empty());
 }
 
 #[test]
@@ -98,7 +90,11 @@ fn test_cycle_detection_ring() {
     g.add_edge(make_edge("c", "d", 10, 1_000_000, true));
     g.add_edge(make_edge("d", "a", 10, 1_000_000, true));
     let cycles = g.find_cycles();
-    assert!(!cycles.is_empty(), "ring should have at least 1 cycle");
+    // Strengthened from `!cycles.is_empty()`: a 4-ring has exactly one
+    // elementary cycle of length 4 (the old weak assertion passed even when the
+    // finder returned 6 entries).
+    assert_eq!(cycles.len(), 1, "4-ring has exactly one elementary cycle");
+    assert_eq!(cycles[0].len(), 4);
 }
 
 #[test]
