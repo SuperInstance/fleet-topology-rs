@@ -292,3 +292,38 @@ fn test_serialization_roundtrip() {
     assert_eq!(g.nodes().len(), g2.nodes().len());
     assert_eq!(g.edges().len(), g2.edges().len());
 }
+
+#[test]
+fn test_betti1_ring_with_isolated_nodes() {
+    // Regression: a small cyclic component plus isolated nodes has |E| < |V|.
+    // 3-node ring (one independent cycle) + two isolated nodes.
+    // |E|=3, |V|=5, c=3 => β₁ = 3 - 5 + 3 = 1.
+    // The previous `if edges.len() >= nodes.len()` guard returned 0 here.
+    let mut g = FleetGraph::new();
+    g.add_node(make_node("a", DeviceType::Esp32, Capability::Raw, vec![]));
+    g.add_node(make_node("b", DeviceType::Esp32, Capability::Raw, vec![]));
+    g.add_node(make_node("c", DeviceType::Esp32, Capability::Raw, vec![]));
+    g.add_node(make_node("d", DeviceType::Esp32, Capability::Raw, vec![]));
+    g.add_node(make_node("e", DeviceType::Esp32, Capability::Raw, vec![]));
+    g.add_edge(make_edge("a", "b", 10, 1_000_000, true));
+    g.add_edge(make_edge("b", "c", 10, 1_000_000, true));
+    g.add_edge(make_edge("c", "a", 10, 1_000_000, true));
+    assert_eq!(g.betti1(), 1);
+}
+
+#[test]
+fn test_betti1_two_rings() {
+    // Two disjoint rings of 3 nodes each: 6 nodes, 6 edges, 2 components.
+    // β₁ = 6 - 6 + 2 = 2.
+    let mut g = FleetGraph::new();
+    for id in &["a", "b", "c", "d", "e", "f"] {
+        g.add_node(make_node(id, DeviceType::Esp32, Capability::Raw, vec![]));
+    }
+    g.add_edge(make_edge("a", "b", 10, 1_000_000, true));
+    g.add_edge(make_edge("b", "c", 10, 1_000_000, true));
+    g.add_edge(make_edge("c", "a", 10, 1_000_000, true));
+    g.add_edge(make_edge("d", "e", 10, 1_000_000, true));
+    g.add_edge(make_edge("e", "f", 10, 1_000_000, true));
+    g.add_edge(make_edge("f", "d", 10, 1_000_000, true));
+    assert_eq!(g.betti1(), 2);
+}

@@ -156,13 +156,25 @@ impl FleetGraph {
         adj
     }
 
-    /// Compute Betti number β₁ = |E| - |V| + c
+    /// Compute the first Betti number (cyclomatic number) β₁ = |E| - |V| + c,
+    /// where c is the number of connected components. β₁ counts the independent
+    /// cycles of the graph and is always `>= 0` for any well-formed graph
+    /// (every connected component with V' nodes has at least V'-1 edges via its
+    /// spanning tree, so |E| + c >= |V|).
+    ///
+    /// The guard `if edges.len() >= nodes.len()` previously short-circuited to 0
+    /// whenever |E| < |V|. That is wrong when a small cyclic component coexists
+    /// with isolated nodes: e.g. a 3-node ring plus two isolated nodes has
+    /// |E|=3, |V|=5, c=3 => β₁=1, but the guard returned 0.
     pub fn betti1(&self) -> usize {
         let c = self.connected_components();
-        if self.edges.len() >= self.nodes.len() {
-            self.edges.len() - self.nodes.len() + c
-        } else {
+        let e = self.edges.len() as isize;
+        let v = self.nodes.len() as isize;
+        let beta = e - v + c as isize;
+        if beta < 0 {
             0
+        } else {
+            beta as usize
         }
     }
 
