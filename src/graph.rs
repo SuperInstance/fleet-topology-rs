@@ -62,89 +62,54 @@ impl FleetGraph {
         self.edges.push(edge);
     }
 
-    /// Find all cycles using Johnson's algorithm (simplified DFS-based approach).
+    /// Find all elementary cycles of the (undirected) fleet graph.
+    ///
+    /// Each cycle is returned as the ordered list of its node IDs, without
+    /// repeating the closing node (the cycle `[a, b, c]` represents a-b-c-a).
+    /// Cycles are deduplicated up to rotation and reversal, so the same loop
+    /// traversed in either direction or starting from any node is reported once.
+    ///
+    /// Correctness notes (the previous implementation got both of these wrong):
+    ///   * A simple cycle in an undirected graph has length >= 3. The old code
+    ///     also recorded length-2 "cycles" caused by traversing a single edge
+    ///     out and back (e.g. triangle `a,b,c` yielded `[a,b]`, `[a,c]`, `[b,c]`).
+    ///   * The old dedup normalized by rotation only, so each cycle was reported
+    ///     twice (once per traversal direction): a 4-ring produced 6 entries.
     pub fn find_cycles(&self) -> Vec<Vec<String>> {
-        let mut cycles = Vec::new();
-        let node_ids: Vec<&str> = self.nodes.iter().map(|n| n.id.as_str()).collect();
         let adj = self.build_adjacency();
+        let node_ids: Vec<&str> = self.nodes.iter().map(|n| n.id.as_str()).collect();
 
-        let mut visited = HashSet::new();
-        let mut stack = Vec::new();
-        let mut in_stack = HashSet::new();
+        let mut cycles: Vec<Vec<String>> = Vec::new();
 
-        for start in &node_ids {
-            visited.clear();
+        // Enumerate each elementary cycle exactly once from its minimum node.
+        // From `start` we only recurse into neighbors strictly greater than
+        // `start` (so `start` stays the cycle minimum) and close only back to
+        // `start`. The `stack.len() >= 3` check drops spurious 2-cycles.
+        let mut stack: Vec<&str> = Vec::new();
+        let mut in_stack: HashSet<&str> = HashSet::new();
+
+        for &start in &node_ids {
             stack.clear();
             in_stack.clear();
-            self.dfs_cycles(
-                start,
-                start,
-                &adj,
-                &mut visited,
-                &mut stack,
-                &mut in_stack,
-                &mut cycles,
-            );
+            stack.push(start);
+            in_stack.insert(start);
+            dfs_cycles(&adj, start, start, &mut stack, &mut in_stack, &mut cycles);
         }
 
-        // Deduplicate cycles (normalize by rotating to smallest element)
-        let mut seen = HashSet::new();
-        let mut unique = Vec::new();
+        // Deduplicate by canonical form: rotate so the minimum element is first,
+        // then take the lexicographically smaller of the two directions.
+        let mut seen: HashSet<Vec<String>> = HashSet::new();
+        let mut unique: Vec<Vec<String>> = Vec::new();
         for cycle in cycles {
-            if cycle.len() < 2 {
+            if cycle.len() < 3 {
                 continue;
             }
-            let mut normalized = cycle.clone();
-            let min_pos = normalized
-                .iter()
-                .enumerate()
-                .min_by_key(|(_, v)| *v)
-                .map(|(i, _)| i);
-            if let Some(pos) = min_pos {
-                normalized.rotate_left(pos);
-            }
-            let key = normalized.join("|");
-            if !seen.contains(&key) {
-                seen.insert(key);
+            let key = canonical_cycle(&cycle);
+            if seen.insert(key) {
                 unique.push(cycle);
             }
         }
         unique
-    }
-
-    // NOTE: 8 params; `find_cycles` is rewritten in a follow-up commit so this
-    // helper takes a single DFS-state struct, removing the need for this allow.
-    #[allow(clippy::too_many_arguments)]
-    fn dfs_cycles(
-        &self,
-        current: &str,
-        start: &str,
-        adj: &HashMap<&str, Vec<&str>>,
-        visited: &mut HashSet<String>,
-        stack: &mut Vec<String>,
-        in_stack: &mut HashSet<String>,
-        cycles: &mut Vec<Vec<String>>,
-    ) {
-        visited.insert(current.to_string());
-        stack.push(current.to_string());
-        in_stack.insert(current.to_string());
-
-        if let Some(neighbors) = adj.get(&current) {
-            for &next in neighbors {
-                if next == start && stack.len() >= 2 {
-                    cycles.push(stack.clone());
-                } else if !visited.contains(next) && !in_stack.contains(next) {
-                    // Only follow edges to nodes >= start to avoid duplicate cycles
-                    if next >= start {
-                        self.dfs_cycles(next, start, adj, visited, stack, in_stack, cycles);
-                    }
-                }
-            }
-        }
-
-        stack.pop();
-        in_stack.remove(current);
-        visited.remove(current);
     }
 
     fn build_adjacency(&self) -> HashMap<&str, Vec<&str>> {
@@ -337,4 +302,60 @@ impl Default for FleetGraph {
     fn default() -> Self {
         Self::new()
     }
+}
+
+/// Depth-first enumeration of elementary cycles closing back to `start`.
+///
+/// `stack` always begins with `start` and `in_stack` mirrors it. From the
+/// current node we consider each neighbor: if it is `start` and the path is at
+/// least 3 long we record a cycle; otherwise, if it is strictly greater than
+/// `start` (keeping `start` the cycle minimum) and not already on the stack, we
+/// recurse. We never revisit an in-stack node, so every recorded cycle is
+/// elementary (no repeated vertices).
+fn dfs_cycles<'a>(
+    adj: &HashMap<&'a str, Vec<&'a str>>,
+    start: &'a str,
+    current: &'a str,
+    stack: &mut Vec<&'a str>,
+    in_stack: &mut HashSet<&'a str>,
+    cycles: &mut Vec<Vec<String>>,
+) {
+    if let Some(neighbors) = adj.get(current) {
+        for &next in neighbors {
+            if next == start {
+                if stack.len() >= 3 {
+                    cycles.push(stack.iter().map(|s| s.to_string()).collect());
+                }
+            } else if next > start && !in_stack.contains(next) {
+                stack.push(next);
+                in_stack.insert(next);
+                dfs_cycles(adj, start, next, stack, in_stack, cycles);
+                stack.pop();
+                in_stack.remove(next);
+            }
+        }
+    }
+}
+
+/// Canonical key for an undirected cycle, identical up to rotation and reversal.
+fn canonical_cycle(cycle: &[String]) -> Vec<String> {
+    let forward = rotate_min_to_front(cycle);
+    let reversed: Vec<String> = cycle.iter().rev().cloned().collect();
+    let backward = rotate_min_to_front(&reversed);
+    forward.min(backward)
+}
+
+fn rotate_min_to_front(cycle: &[String]) -> Vec<String> {
+    let min_idx = cycle
+        .iter()
+        .enumerate()
+        .min_by_key(|(_, v)| *v)
+        .map(|(i, _)| i)
+        .expect("canonical_cycle called on non-empty cycle");
+    cycle
+        .iter()
+        .skip(min_idx)
+        .chain(cycle.iter().take(min_idx))
+        .cloned()
+        .collect()
 }
