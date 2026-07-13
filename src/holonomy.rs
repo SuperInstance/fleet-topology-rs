@@ -36,7 +36,7 @@ impl<'a> HolonomyVerifier<'a> {
         let edge_count = self.count_constraint_edges_in_cycle(cycle);
         // Holonomy is trivial when constraint transformations compose to identity.
         // Simplified model: even number of constraint edges = identity composition.
-        edge_count % 2 == 0
+        edge_count.is_multiple_of(2)
     }
 
     fn count_constraint_edges_in_cycle(&self, cycle: &[String]) -> usize {
@@ -48,8 +48,7 @@ impl<'a> HolonomyVerifier<'a> {
             let from = &cycle[i];
             let to = &cycle[(i + 1) % cycle.len()];
             for edge in self.graph.edges() {
-                if (edge.from == *from && edge.to == *to)
-                    || (edge.from == *to && edge.to == *from)
+                if (edge.from == *from && edge.to == *to) || (edge.from == *to && edge.to == *from)
                 {
                     if edge.constraint_flow {
                         count += 1;
