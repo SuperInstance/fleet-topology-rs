@@ -43,7 +43,7 @@ fn matches_brute_force() {
         let mut g = FleetGraph::new();
         for a in 0..n {
             for b in a + 1..n {
-                if next(&mut s) % 2 == 0 {
+                if next(&mut s).is_multiple_of(2) {
                     let (w, f) = (next(&mut s) % 20, next(&mut s) % 3 != 0);
                     g.add_edge(edge(&a.to_string(), &b.to_string(), w, f));
                 }
