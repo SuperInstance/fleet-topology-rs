@@ -62,7 +62,7 @@ fn test_betti_tree_is_zero() {
     assert_eq!(g.nodes().len(), 4);
     assert_eq!(g.edges().len(), 3);
     assert_eq!(g.betti1(), 0);
-    assert!(g.find_cycles().is_empty());
+    assert!(g.find_cycles().unwrap().is_empty());
 }
 
 #[test]
@@ -89,7 +89,7 @@ fn test_cycle_detection_ring() {
     g.add_edge(make_edge("b", "c", 10, 1_000_000, true));
     g.add_edge(make_edge("c", "d", 10, 1_000_000, true));
     g.add_edge(make_edge("d", "a", 10, 1_000_000, true));
-    let cycles = g.find_cycles();
+    let cycles = g.find_cycles().unwrap();
     // Strengthened from `!cycles.is_empty()`: a 4-ring has exactly one
     // elementary cycle of length 4 (the old weak assertion passed even when the
     // finder returned 6 entries).
@@ -143,7 +143,7 @@ fn test_holonomy_verification() {
 
     let verifier = HolonomyVerifier::new(&g);
     let report = verifier.verify_all();
-    assert!(report.all_consistent);
+    assert!(report.all_even);
     assert_eq!(report.betti1, 1);
 }
 
@@ -337,7 +337,7 @@ fn test_find_cycles_triangle_is_single() {
     g.add_edge(make_edge("b", "c", 10, 1_000_000, true));
     g.add_edge(make_edge("c", "a", 10, 1_000_000, true));
 
-    let cycles = g.find_cycles();
+    let cycles = g.find_cycles().unwrap();
     assert_eq!(cycles.len(), 1, "triangle must yield exactly 1 cycle");
     assert_eq!(cycles[0].len(), 3, "cycle must have 3 distinct nodes");
     // Canonical form starts at the minimum node.
@@ -363,7 +363,7 @@ fn test_find_cycles_ring_is_single() {
     g.add_edge(make_edge("c", "d", 10, 1_000_000, true));
     g.add_edge(make_edge("d", "a", 10, 1_000_000, true));
 
-    let cycles = g.find_cycles();
+    let cycles = g.find_cycles().unwrap();
     assert_eq!(cycles.len(), 1);
     assert_eq!(cycles[0].len(), 4);
     assert!(
@@ -382,7 +382,7 @@ fn test_find_cycles_tree_is_empty() {
     g.add_edge(make_edge("a", "b", 10, 1_000_000, true));
     g.add_edge(make_edge("a", "c", 10, 1_000_000, true));
     g.add_edge(make_edge("a", "d", 10, 1_000_000, true));
-    assert!(g.find_cycles().is_empty());
+    assert!(g.find_cycles().unwrap().is_empty());
 }
 
 #[test]
@@ -400,7 +400,7 @@ fn test_find_cycles_complete_graph_k4() {
         }
     }
     assert_eq!(g.betti1(), 3);
-    let cycles = g.find_cycles();
+    let cycles = g.find_cycles().unwrap();
     assert_eq!(
         cycles.len(),
         7,
@@ -426,7 +426,7 @@ fn test_find_cycles_no_duplicates_across_directions() {
     g.add_edge(make_edge("c", "a", 10, 1_000_000, true));
     g.add_edge(make_edge("b", "c", 10, 1_000_000, true)); // diagonal
 
-    let cycles = g.find_cycles();
+    let cycles = g.find_cycles().unwrap();
     // Canonical-set size must equal the count (no duplicate keys).
     let canonical: std::collections::HashSet<Vec<String>> = cycles.iter().cloned().collect();
     assert_eq!(canonical.len(), cycles.len(), "duplicate cycles detected");

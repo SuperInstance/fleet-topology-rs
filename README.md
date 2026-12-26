@@ -1,50 +1,49 @@
 # fleet-topology — Fleet Network Topology with Constraint-Aware Routing
 
-Which devices know which. How constraints propagate. Where cycles need holonomy checks.
+Which devices know which. How constraints propagate. Where the cycles are.
 
 ## What It Does
 - Fleet graph: nodes (devices) + edges (communication links)
-- Betti number β₁: counts independent cycles (holonomy checks needed)
-- Cycle detection: find all elementary cycles for Kawasaki-condition verification
-- Constraint routing: messages follow constraint-capable edges only
-- Holonomy verification: cycle check that all independent loops are consistent
+- Betti number β₁: counts independent cycles
+- Cycle listing: all elementary cycles, or an error when there are too many
+- Constraint routing: lowest latency over constraint-capable edges only
+- Parity check: does every cycle have an even number of constraint links?
+  It is not a holonomy or Kawasaki check.
+
+```rust
+use fleet_topology::{Capability, ConstraintRouter, DeviceType, Edge, FleetGraph, Node};
+
+let mut g = FleetGraph::new();
+for id in ["a", "b"] {
+    g.add_node(Node {
+        id: id.into(),
+        device_type: DeviceType::Jetson,
+        capability: Capability::Aware,
+        constraints: vec![],
+    });
+}
+g.add_edge(Edge {
+    from: "a".into(),
+    to: "b".into(),
+    latency_us: 5,
+    bandwidth_bps: 1_000,
+    constraint_flow: true,
+});
+assert_eq!(g.betti1(), 0);
+let route = ConstraintRouter::new(&g).route("a", "b").unwrap();
+assert_eq!(route.total_latency_us, 5);
+```
 
 ## The Math
 - β₁ = |E| - |V| + c (Euler characteristic; c = connected components)
 - Tree topology: β₁ = 0, no cycles, trivially consistent
-- Ring topology: β₁ = 1, one Kawasaki condition
-- Complete graph: β₁ = N(N-1)/2 - N + 1, many conditions, high redundancy
+- Ring topology: β₁ = 1, one cycle
+- Complete graph: β₁ = N(N-1)/2 - N + 1, many cycles, high redundancy
 
 ## Use Cases
 - Fleet device discovery and topology mapping
 - Constraint propagation planning
-- Holonomy verification scheduling
-- Fault-tolerant routing (avoid broken links)
-
-## Status of each feature
-
-These markers reflect what the code actually does today (see `src/`).
-
-- `[implemented]` **Fleet graph, Betti β₁, connected components, BFS path
-  finding.** β₁ is computed as `|E| - |V| + c` over the full graph and is
-  correct even when a cyclic component coexists with isolated nodes.
-- `[implemented]` **Elementary cycle enumeration (`FleetGraph::find_cycles`).**
-  Returns each undirected cycle once, deduplicated up to rotation and reversal,
-  with no spurious back-and-forth 2-cycles. Verified against triangle (1),
-  4-ring (1), tree (0), and K4 (7 = 4 triangles + 3 quadrilaterals, β₁ = 3).
-- `[implemented]` **Constraint routing (`ConstraintRouter`).** BFS over
-  `constraint_flow` edges; `route` minimizes hop count (not total latency) and
-  `total_latency_us` is reported alongside the path.
-- `[heuristic]` **Holonomy verification (`HolonomyVerifier`).** The README and
-  doc-comments frame this as the Kawasaki condition ("cycle product must be
-  identity"). The implementation is an intentional simplification: a cycle is
-  flagged consistent iff it contains an even number of `constraint_flow` edges.
-  This is a parity proxy, **not** a real group-theoretic holonomy / Kawasaki
-  check. Treat the verifier as a smoke test; do not rely on it for correctness
-  proofs until a real constraint-map product is implemented.
-- `[not started]` Publishing to crates.io. The crate is usable from a Git
-  path/git dependency only; the `fleet-topology = "0.1"` line below is an
-  aspirational example, not a published package.
+- Latency-aware routing
 
 ## Composable With
 - fleet-proto-rs: device and constraint types
@@ -53,11 +52,12 @@ These markers reflect what the code actually does today (see `src/`).
 - physics-clock: temporal inference uses edge latency
 
 ## Install
-The crate is not on crates.io yet. Reference it via a Git path, e.g.:
-```toml
-[dependencies]
-fleet-topology = { git = "https://github.com/SuperInstance/fleet-topology-rs" }
+```sh
+cargo add fleet-topology
 ```
+
+## Version history
+See crates.io. Changes are in `CHANGELOG.md`.
 
 ## License
 MIT (see `LICENSE`). The manifest `license` field is `MIT`.

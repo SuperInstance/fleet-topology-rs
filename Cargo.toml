@@ -1,8 +1,8 @@
 [package]
 name = "fleet-topology"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
-description = "Fleet network topology with constraint-aware routing and holonomy verification"
+description = "Fleet network graph: cycles, Betti number, lowest-latency constraint routing and a cycle parity check"
 license = "MIT"
 repository = "https://github.com/SuperInstance/fleet-topology-rs"
 
