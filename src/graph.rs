@@ -1,10 +1,10 @@
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 
 /// Fleet topology graph.
 /// Nodes are devices, edges are communication links.
 /// Constraints propagate along edges.
-/// Holonomy (cycle consistency) verified on every cycle.
+/// See [`crate::HolonomyVerifier`] for the parity check on cycles.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FleetGraph {
     nodes: Vec<Node>,
@@ -62,120 +62,105 @@ impl FleetGraph {
         self.edges.push(edge);
     }
 
-    /// Find all elementary cycles of the (undirected) fleet graph.
-    ///
-    /// Each cycle is returned as the ordered list of its node IDs, without
-    /// repeating the closing node (the cycle `[a, b, c]` represents a-b-c-a).
-    /// Cycles are deduplicated up to rotation and reversal, so the same loop
-    /// traversed in either direction or starting from any node is reported once.
-    ///
-    /// Correctness notes (the previous implementation got both of these wrong):
-    ///   * A simple cycle in an undirected graph has length >= 3. The old code
-    ///     also recorded length-2 "cycles" caused by traversing a single edge
-    ///     out and back (e.g. triangle `a,b,c` yielded `[a,b]`, `[a,c]`, `[b,c]`).
-    ///   * The old dedup normalized by rotation only, so each cycle was reported
-    ///     twice (once per traversal direction): a 4-ring produced 6 entries.
-    pub fn find_cycles(&self) -> Vec<Vec<String>> {
-        let adj = self.build_adjacency();
-        let node_ids: Vec<&str> = self.nodes.iter().map(|n| n.id.as_str()).collect();
-
-        let mut cycles: Vec<Vec<String>> = Vec::new();
-
-        // Enumerate each elementary cycle exactly once from its minimum node.
-        // From `start` we only recurse into neighbors strictly greater than
-        // `start` (so `start` stays the cycle minimum) and close only back to
-        // `start`. The `stack.len() >= 3` check drops spurious 2-cycles.
-        let mut stack: Vec<&str> = Vec::new();
-        let mut in_stack: HashSet<&str> = HashSet::new();
-
-        for &start in &node_ids {
-            stack.clear();
-            in_stack.clear();
-            stack.push(start);
-            in_stack.insert(start);
-            dfs_cycles(&adj, start, start, &mut stack, &mut in_stack, &mut cycles);
-        }
-
-        // Deduplicate by canonical form: rotate so the minimum element is first,
-        // then take the lexicographically smaller of the two directions.
-        let mut seen: HashSet<Vec<String>> = HashSet::new();
-        let mut unique: Vec<Vec<String>> = Vec::new();
-        for cycle in cycles {
-            if cycle.len() < 3 {
-                continue;
-            }
-            let key = canonical_cycle(&cycle);
-            if seen.insert(key) {
-                unique.push(cycle);
+    /// The graph every computation below uses: one vertex per distinct ID
+    /// (declared nodes and edge endpoints), one link per unordered pair of
+    /// different IDs. The flag is true if any edge of that pair carries
+    /// constraints. Self-loops and repeated edges add no cycle.
+    pub(crate) fn simple(&self) -> (Vec<&str>, Vec<BTreeMap<usize, bool>>) {
+        let ids: BTreeSet<&str> = self
+            .nodes
+            .iter()
+            .map(|n| n.id.as_str())
+            .chain(self.edges.iter().flat_map(|e| [&*e.from, &*e.to]))
+            .collect();
+        let ids: Vec<&str> = ids.into_iter().collect();
+        let index: HashMap<&str, usize> = ids.iter().copied().zip(0..).collect();
+        let mut adj = vec![BTreeMap::new(); ids.len()];
+        for e in &self.edges {
+            let (a, b) = (index[e.from.as_str()], index[e.to.as_str()]);
+            if a != b {
+                *adj[a].entry(b).or_insert(false) |= e.constraint_flow;
+                *adj[b].entry(a).or_insert(false) |= e.constraint_flow;
             }
         }
-        unique
+        (ids, adj)
     }
 
-    fn build_adjacency(&self) -> HashMap<&str, Vec<&str>> {
-        let mut adj: HashMap<&str, Vec<&str>> = HashMap::new();
-        for edge in &self.edges {
-            adj.entry(&edge.from).or_default().push(&edge.to);
-            adj.entry(&edge.to).or_default().push(&edge.from);
-        }
-        adj
-    }
-
-    /// Compute the first Betti number (cyclomatic number) β₁ = |E| - |V| + c,
-    /// where c is the number of connected components. β₁ counts the independent
-    /// cycles of the graph and is always `>= 0` for any well-formed graph
-    /// (every connected component with V' nodes has at least V'-1 edges via its
-    /// spanning tree, so |E| + c >= |V|).
+    /// Find all elementary cycles (length 3 or more) of the undirected graph.
     ///
-    /// The guard `if edges.len() >= nodes.len()` previously short-circuited to 0
-    /// whenever |E| < |V|. That is wrong when a small cyclic component coexists
-    /// with isolated nodes: e.g. a 3-node ring plus two isolated nodes has
-    /// |E|=3, |V|=5, c=3 => β₁=1, but the guard returned 0.
-    pub fn betti1(&self) -> usize {
-        let c = self.connected_components();
-        let e = self.edges.len() as isize;
-        let v = self.nodes.len() as isize;
-        let beta = e - v + c as isize;
-        if beta < 0 {
-            0
-        } else {
-            beta as usize
-        }
-    }
-
-    /// Find path between two nodes (BFS)
-    pub fn find_path(&self, from: &str, to: &str) -> Option<Vec<String>> {
-        let adj = self.build_adjacency();
-        let mut queue = VecDeque::new();
-        let mut parent: HashMap<String, Option<String>> = HashMap::new();
-
-        queue.push_back(from.to_string());
-        parent.insert(from.to_string(), None);
-
-        while let Some(current) = queue.pop_front() {
-            if current == to {
-                // Reconstruct path
-                let mut path = Vec::new();
-                let mut node = Some(to.to_string());
-                while let Some(n) = node {
-                    path.push(n.clone());
-                    node = parent.get(&n).and_then(|p| p.clone());
+    /// Each cycle is listed once, starting at its smallest ID, without repeating
+    /// the closing node. The number of cycles can grow exponentially, so the
+    /// search stops with [`TooManyCycles`] past [`MAX_CYCLES`] results or
+    /// [`MAX_STEPS`] search steps.
+    pub fn find_cycles(&self) -> Result<Vec<Vec<String>>, TooManyCycles> {
+        let (ids, adj) = self.simple();
+        let adj: Vec<Vec<usize>> = adj.iter().map(|m| m.keys().copied().collect()).collect();
+        let mut cycles = Vec::new();
+        let mut on_path = vec![false; ids.len()];
+        let mut steps = 0usize;
+        for start in 0..ids.len() {
+            // (vertex, next neighbour to try); an explicit stack, not recursion.
+            let mut path = vec![(start, 0)];
+            on_path[start] = true;
+            while let Some(&(v, i)) = path.last() {
+                let Some(&next) = adj[v].get(i) else {
+                    on_path[v] = false;
+                    path.pop();
+                    continue;
+                };
+                path.last_mut().expect("not empty").1 += 1;
+                steps += 1;
+                if steps > MAX_STEPS {
+                    return Err(TooManyCycles);
                 }
-                path.reverse();
-                return Some(path);
-            }
-
-            if let Some(neighbors) = adj.get(current.as_str()) {
-                for neighbor in neighbors {
-                    let n = neighbor.to_string();
-                    if !parent.contains_key(&n) {
-                        parent.insert(n.clone(), Some(current.clone()));
-                        queue.push_back(n);
+                if next == start {
+                    // The second test keeps one of the two directions.
+                    if path.len() >= 3 && path[1].0 < v {
+                        if cycles.len() == MAX_CYCLES {
+                            return Err(TooManyCycles);
+                        }
+                        cycles.push(path.iter().map(|&(u, _)| ids[u].to_string()).collect());
                     }
+                } else if next > start && !on_path[next] {
+                    on_path[next] = true;
+                    path.push((next, 0));
                 }
             }
         }
-        None
+        Ok(cycles)
+    }
+
+    /// First Betti number β₁ = |E| - |V| + c of the simple graph (see
+    /// `find_cycles`): the number of independent cycles.
+    pub fn betti1(&self) -> usize {
+        let (ids, adj) = self.simple();
+        let links = adj.iter().map(BTreeMap::len).sum::<usize>() / 2;
+        links + components(&adj) - ids.len()
+    }
+
+    /// A path with the fewest hops (BFS). `None` if there is none or an ID is
+    /// unknown.
+    pub fn find_path(&self, from: &str, to: &str) -> Option<Vec<String>> {
+        let (ids, adj) = self.simple();
+        let start = ids.binary_search(&from).ok()?;
+        let goal = ids.binary_search(&to).ok()?;
+        let mut parent = vec![None; ids.len()];
+        parent[start] = Some(start);
+        let mut queue = VecDeque::from([start]);
+        while let Some(v) = queue.pop_front() {
+            for &next in adj[v].keys() {
+                if parent[next].is_none() {
+                    parent[next] = Some(v);
+                    queue.push_back(next);
+                }
+            }
+        }
+        parent[goal]?;
+        let mut path = vec![goal];
+        while *path.last().expect("not empty") != start {
+            path.push(parent[*path.last().expect("not empty")]?);
+        }
+        Some(path.iter().rev().map(|&v| ids[v].to_string()).collect())
     }
 
     /// Get neighbors of a node
@@ -248,42 +233,7 @@ impl FleetGraph {
 
     /// Check if graph is connected
     pub fn is_connected(&self) -> bool {
-        if self.nodes.is_empty() {
-            return true;
-        }
-        self.connected_components() <= 1
-    }
-
-    fn connected_components(&self) -> usize {
-        if self.nodes.is_empty() {
-            return 0;
-        }
-
-        let adj = self.build_adjacency();
-        let mut visited: HashSet<&str> = HashSet::new();
-        let mut components = 0;
-
-        for node in &self.nodes {
-            if visited.contains(node.id.as_str()) {
-                continue;
-            }
-            components += 1;
-            let mut queue = VecDeque::new();
-            queue.push_back(node.id.as_str());
-            visited.insert(node.id.as_str());
-
-            while let Some(current) = queue.pop_front() {
-                if let Some(neighbors) = adj.get(current) {
-                    for &next in neighbors {
-                        if !visited.contains(next) {
-                            visited.insert(next);
-                            queue.push_back(next);
-                        }
-                    }
-                }
-            }
-        }
-        components
+        components(&self.simple().1) <= 1
     }
 
     /// Get reference to nodes
@@ -303,58 +253,41 @@ impl Default for FleetGraph {
     }
 }
 
-/// Depth-first enumeration of elementary cycles closing back to `start`.
-///
-/// `stack` always begins with `start` and `in_stack` mirrors it. From the
-/// current node we consider each neighbor: if it is `start` and the path is at
-/// least 3 long we record a cycle; otherwise, if it is strictly greater than
-/// `start` (keeping `start` the cycle minimum) and not already on the stack, we
-/// recurse. We never revisit an in-stack node, so every recorded cycle is
-/// elementary (no repeated vertices).
-fn dfs_cycles<'a>(
-    adj: &HashMap<&'a str, Vec<&'a str>>,
-    start: &'a str,
-    current: &'a str,
-    stack: &mut Vec<&'a str>,
-    in_stack: &mut HashSet<&'a str>,
-    cycles: &mut Vec<Vec<String>>,
-) {
-    if let Some(neighbors) = adj.get(current) {
-        for &next in neighbors {
-            if next == start {
-                if stack.len() >= 3 {
-                    cycles.push(stack.iter().map(|s| s.to_string()).collect());
+fn components(adj: &[BTreeMap<usize, bool>]) -> usize {
+    let mut seen = vec![false; adj.len()];
+    let mut count = 0;
+    for root in 0..adj.len() {
+        if seen[root] {
+            continue;
+        }
+        count += 1;
+        seen[root] = true;
+        let mut todo = vec![root];
+        while let Some(v) = todo.pop() {
+            for &next in adj[v].keys() {
+                if !seen[next] {
+                    seen[next] = true;
+                    todo.push(next);
                 }
-            } else if next > start && !in_stack.contains(next) {
-                stack.push(next);
-                in_stack.insert(next);
-                dfs_cycles(adj, start, next, stack, in_stack, cycles);
-                stack.pop();
-                in_stack.remove(next);
             }
         }
     }
+    count
 }
 
-/// Canonical key for an undirected cycle, identical up to rotation and reversal.
-fn canonical_cycle(cycle: &[String]) -> Vec<String> {
-    let forward = rotate_min_to_front(cycle);
-    let reversed: Vec<String> = cycle.iter().rev().cloned().collect();
-    let backward = rotate_min_to_front(&reversed);
-    forward.min(backward)
+/// Most cycles [`FleetGraph::find_cycles`] will return.
+pub const MAX_CYCLES: usize = 10_000;
+/// Most search steps [`FleetGraph::find_cycles`] will take.
+pub const MAX_STEPS: usize = 5_000_000;
+
+/// The graph has too many cycles to list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TooManyCycles;
+
+impl std::fmt::Display for TooManyCycles {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("too many cycles to list")
+    }
 }
 
-fn rotate_min_to_front(cycle: &[String]) -> Vec<String> {
-    let min_idx = cycle
-        .iter()
-        .enumerate()
-        .min_by_key(|(_, v)| *v)
-        .map(|(i, _)| i)
-        .expect("canonical_cycle called on non-empty cycle");
-    cycle
-        .iter()
-        .skip(min_idx)
-        .chain(cycle.iter().take(min_idx))
-        .cloned()
-        .collect()
-}
+impl std::error::Error for TooManyCycles {}
