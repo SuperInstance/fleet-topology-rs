@@ -1,6 +1,6 @@
 [package]
 name = "fleet-topology"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2021"
 description = "Fleet network graph: cycles, Betti number, lowest-latency constraint routing and a cycle parity check"
 homepage = "https://github.com/SuperInstance/fleet-topology-rs"
