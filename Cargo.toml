@@ -3,6 +3,11 @@ name = "fleet-topology"
 version = "0.2.0"
 edition = "2021"
 description = "Fleet network graph: cycles, Betti number, lowest-latency constraint routing and a cycle parity check"
+homepage = "https://github.com/SuperInstance/fleet-topology-rs"
+documentation = "https://docs.rs/fleet-topology"
+readme = "README.md"
+keywords = ["fleet", "graph", "topology", "routing", "betti"]
+categories = ["algorithms", "network-programming", "mathematics"]
 license = "MIT"
 repository = "https://github.com/SuperInstance/fleet-topology-rs"
 
